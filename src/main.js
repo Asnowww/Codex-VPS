@@ -12,7 +12,10 @@ app.commandLine.appendSwitch('disable-quic')
 app.commandLine.appendSwitch('host-resolver-rules','MAP * ~NOTFOUND')
 const smoke=process.argv.includes('--smoke-test')
 if(smoke)app.setPath('userData',fs.mkdtempSync(path.join(app.getPath('temp'),'cp-check-')))
-if(!app.requestSingleInstanceLock())app.quit()
+if(!app.requestSingleInstanceLock()){
+  dialog.showErrorBox('Codex Portable','已有客户端正在运行。若正在升级，请保存草稿并退出旧版，再打开新版。')
+  app.exit()
+}
 let win,remote,config={},last,statusFile
 const file=path.join(app.getPath('userData'),'connection.json')
 try{
@@ -41,14 +44,33 @@ async function connect(c){
     if(r!==remote)throw Error('连接已切换')
     const {secret,...safe}=c
     config.profile=safe;last=safe;save()
-    return {...info,localThreads:localThreads()}
+    return {...info,localThreads:localThreads(),folders:folders()}
   }catch(e){r.close(e.message);throw e}
 }
 const methods=new Set(['thread/start','thread/list','thread/resume','turn/start','turn/interrupt','turn/steer','model/list','account/read','thread/name/set','thread/archive'])
+function profileKey(){return JSON.stringify([last.host,last.port,last.username,remote.cwd])}
 function localThreads(){
-  const key=JSON.stringify([last.host,last.port,last.username,remote.cwd])
+  const key=profileKey()
   config.projects??={}
   return config.projects[key]??={}
+}
+function folders(){
+  config.folders??={}
+  return config.folders[profileKey()]??=[...new Set(Object.values(localThreads()))]
+}
+async function access(mode){
+  const r=remote
+  if(!r||r.closed)throw Error('请先连接 VPS')
+  const root=r.local.root
+  if(!['read-only','workspace-write','danger-full-access'].includes(mode))throw Error('未知权限')
+  if(mode==='danger-full-access'){
+    const destination=root?'Windows · '+root:'VPS · '+r.cwd
+    const detail=root?'允许本次会话直接读写本机项目、以当前 Windows 账号运行 PowerShell，命令可以访问项目外的文件。结果会发送给 VPS 和模型。':'允许本次会话以 SSH 用户的权限在 VPS 执行命令并修改工作区外的文件。'
+    const res=await dialog.showMessageBox(win,{title:'完全访问',type:'warning',message:'为当前聊天开启完全访问？',detail:[last.username+'@'+last.host,destination,'',detail,'操作不再逐项询问，可能造成数据丢失。仅在信任服务器和项目时开启。切换聊天、项目或断开连接后恢复默认权限。'].join('\n'),buttons:['取消','开启完全访问'],defaultId:0,cancelId:0})
+    if(res.response!==1)return r.mode
+  }
+  if(r!==remote||r.closed||root!==r.local.root)throw Error('项目或连接已切换')
+  return r.setMode(mode)
 }
 async function action(op,a,b){
   if(op==='profile')return config.profile
@@ -60,6 +82,7 @@ async function action(op,a,b){
   if(op==='disconnect')return remote?.close()
   if(op==='answer')return remote.answer(a,b)
   if(op==='local/approve')return remote.local.approve(a,b)
+  if(op==='access')return access(a)
   if(op==='project/select'){
     const r=remote
     if(!r||r.closed)throw Error('请先连接 VPS')
@@ -68,12 +91,18 @@ async function action(op,a,b){
       const res=await dialog.showOpenDialog(win,{title:'选择 Windows 项目文件夹',properties:['openDirectory']})
       if(res.canceled)return null
       root=project(res.filePaths[0])
+    }else if(a==='saved'){
+      if(!folders().includes(b)||project(b)!==b)throw Error('原文件夹不可用，请检查路径后重新选择')
+      root=b
+    }else if(a!=='vps'){
+      throw Error('无效项目类型')
     }
     if(r!==remote||r.closed)throw Error('连接已切换')
-    r.local.reset(root)
+    if(root&&!folders().includes(root)){folders().push(root);save()}
+    r.select(root)
     return root
   }
-  if(op==='project/unbind'){remote?.local.reset(remote.local.root);return}
+  if(op==='project/unbind'){remote?.select(remote.local.root);return}
   if(op==='win'){
     if(a==='close')win.close()
     if(a==='min')win.minimize()
@@ -116,7 +145,7 @@ app.whenReady().then(async()=>{
     try{
       const result=await wc.executeJavaScript(`(async()=>{
         await new Promise(r=>setTimeout(r,450))
-        const s={version:'0.2.0',icons:document.querySelectorAll('svg').length,ready:window.readyUI,main:document.querySelector('h1')?.textContent,model:!!document.getElementById('intensity'),location:!!document.getElementById('location')}
+        const s={version:'0.2.1',icons:document.querySelectorAll('svg').length,ready:window.readyUI,main:document.querySelector('h1')?.textContent,model:!!document.getElementById('intensity'),location:!!document.getElementById('location'),access:!!document.getElementById('permission')}
         document.getElementById('settings').click()
         s.dialog=document.querySelector('dialog').open
         return s

@@ -1,0 +1,68 @@
+/* Reference window at 150% scaling. Use CSS pixels for Chromium's independent scaling. */
+:root{--rail:239px;--top:35px;--width:736px;--gutter:25px}
+body{background:linear-gradient(120deg,#221b1a 0,#1e1c1e 53%,#1e1e1e)}
+header{height:var(--top);padding-left:9px;gap:6px}
+header button:first-child{padding:4px 2px;width:20px;margin-right:1px}
+header button[data-win]{margin-left:-6px;height:var(--top)}
+header button[data-act=back],header button[data-act=forward]{padding:4px 6px}
+#layout{height:calc(100vh - var(--top))}
+aside{width:var(--rail);padding-left:8px}
+.brand{padding:0 19px 0 0;gap:7px}
+.brand button:first-child{font-size:19px;letter-spacing:-.6px}
+.nav{padding-left:1px;padding-top:9px}
+.nav button,.label button,#threads button,#settings{height:31px;gap:9px}
+.nav button{padding-left:7px}
+.label{margin-top:5px;margin-bottom:3px}
+.label button{gap:4px}
+#threads button{padding-left:7px}
+#threads button.chat{padding-left:31px}
+#threads button.group{font-weight:500;color:#aaa6a6;gap:8px}
+#threads button.group.current{color:#e1dfdf}
+#threads button.group small{color:#999;font-weight:400;font-size:10.5px}
+#threads button.group:not(.current):not(:hover) small{opacity:.7}
+#threads button.active{background:#ffffff10}
+#settings{height:41px;gap:7px}
+.toolbar{height:46px;padding-right:14px}
+.toolbar button:first-child{min-width:0}
+#location{font-size:12px;color:#a5a4a4;flex-shrink:0}
+#scroll{padding:0 calc(var(--gutter) - 5px);overflow-x:hidden}
+#messages{font-size:14px;line-height:1.62;padding-top:22px}
+#messages .msg h1,#messages .msg h2,#messages .msg h3{font-size:15.5px;font-weight:650;line-height:1.52;margin:14px 0 6px}
+#messages .msg p{margin:7px 0}
+#messages .msg ul,#messages .msg ol{padding-left:28px;margin:5px 0 14px}
+#messages .msg li{padding-left:2px}
+#messages .msg a{color:#219bff;text-decoration:none}
+#messages .msg a:hover{text-decoration:underline}
+#messages .msg strong{font-weight:650}
+#dock{margin-bottom:14px;width:calc(100% - 2 * var(--gutter))}
+#composer{border-radius:22px;background:#353334;border-color:#ffffff0e;display:flex;align-items:center;padding:6px 7px 6px 8px;gap:8px}
+#composer .inputline{display:contents}
+#composer #add{order:-1}
+#composer:not(.expanded) em{display:none}
+#composer:not(.expanded) #permission{width:auto;padding:0 5px;font-size:12px;color:#bdbbbc}
+#composer #prompt{font-family:inherit;font-size:14px;margin:0;line-height:20px}
+#composer.expanded{display:block;padding:0}
+#composer.expanded #prompt{display:block;width:calc(100% - 1px);max-height:min(180px,29vh);min-height:46px;padding:13px 11px 5px;overflow-y:auto}
+#composer.expanded #prompt::-webkit-scrollbar{width:7px}
+#composer.expanded #prompt::-webkit-scrollbar-thumb{background:#ffffff2c}
+#composer.expanded .inputline{display:flex;padding:8px 7px 6px;gap:6px;align-items:center;height:56px}
+#composer.expanded #modelButton:not(:hover){background:none}
+#composer #permission{width:auto;font-size:13px;line-height:18px;padding:0 3px;border-radius:7px;color:#c2c0c0;font-weight:500}
+#composer #permission.full{color:#ff681e;opacity:1}
+#composer #send:not(:disabled):not(.stop){background:#3068bf;color:#fff}
+#composer #send svg{width:17px;height:17px}
+#composer #send.stop svg{width:10px;height:10px}
+#down{display:flex;align-items:center;justify-content:center;padding:0;width:32px;height:32px;bottom:calc(100% + 24px);background:#191919e8;border-color:#ffffff15}
+#down svg{width:20px;height:20px}
+#down:hover{background:#303030}
+#menu button span{max-width:295px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#request:not([hidden])+#composer.expanded #prompt{max-height:12vh}
+#request{max-height:min(36vh,360px)}
+#markers{position:absolute;left:12px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;z-index:1;max-height:30vh;overflow:hidden}
+#markers button{min-height:0;height:10px;width:15px;padding:0}
+#markers button:before{content:"";background:#4a4949;display:block;width:6px;height:2px}
+#markers button:hover:before,#markers button.current:before{background:#b4b4b4}
+@container conversation (max-width:800px){#markers{display:none}}
+section{container:conversation / inline-size}
+@media(max-width:990px){:root{--rail:210px;--gutter:18px}#composer:not(.expanded) #modelButton{max-width:30%}}
+

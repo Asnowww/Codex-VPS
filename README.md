@@ -1,9 +1,3 @@
-# Historical release v0.2.0
-
-App files recovered from the original Windows build. Renderer is bundled. Original unbundled sources unavailable. Portable EXE on GitHub Releases.
-
-SHA256 529579F2DB579C34A3C2B87D0B928F1C2767AD2FB0C87595C55F66535111C75A
-
 # Codex Portable 0.2.0 · Windows x64
 
 [打开新版单文件程序](./dist/CodexPortable-0.2.0.exe)　｜　[0.1.0 旧版说明](./README-0.1.md)
@@ -52,4 +46,3 @@ Get-Content "$env:TEMP\codex-portable-smoke.json"
 ```
 
 测试使用回环 SSH、独立临时目录、真实 Codex App Server、模拟模型服务和真实 Windows 文件系统及 PowerShell。自动化测试仅在隔离测试场景中代为点选批准。最终发布程序不含测试登录或自动批准接口。
-

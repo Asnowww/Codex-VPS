@@ -23,11 +23,12 @@ class Remote {
   constructor(emit,verify){
     this.emit=emit;this.verify=verify;this.seq=0;this.pending=new Map();this.requests=new Map()
     this.local=new WindowsProject(emit)
+    this.mode='read-only';this.currentThread=''
   }
   close(reason='连接已关闭'){
     if(this.closed)return
     this.closed=true
-    this.local.reset()
+    this.select('')
     this.openFail?.(Error(reason))
     for(const {fail} of this.pending.values())fail(Error(reason))
     this.pending.clear();this.requests.clear()
@@ -73,7 +74,7 @@ class Remote {
       }))
       client.connect(opt)
     })
-    this.info=await this.call('initialize',{clientInfo:{name:'codex_portable',version:'0.2.0',title:'Codex Portable'},capabilities:{experimentalApi:true}})
+    this.info=await this.call('initialize',{clientInfo:{name:'codex_portable',version:'0.2.1',title:'Codex Portable'},capabilities:{experimentalApi:true}})
     this.write({method:'initialized'})
     if(!this.cwd)throw Error('无法核对远端项目目录')
     return {cwd:this.cwd,version:this.info.userAgent}
@@ -82,17 +83,40 @@ class Remote {
     if(this.closed||!this.stream?.writable)throw Error('未连接 VPS')
     this.stream.write(JSON.stringify(msg)+'\n')
   }
+  select(root){
+    this.local.reset(root);this.currentThread='';this.awaitTurn=null
+    this.setMode('read-only')
+  }
+  setMode(mode){
+    this.mode=mode
+    if(this.local.binding)this.local.binding.full=mode==='danger-full-access'
+    return mode
+  }
   async call(method,params={}){
     const local=this.local,root=local.root
     if(method==='thread/start'||method==='thread/resume'){
-      local.reset(root)
+      if(method==='thread/resume'||this.currentThread)this.select(root)
+      const mode=this.mode
+      params={...params,sandbox:root?'read-only':mode,approvalPolicy:!root&&mode==='danger-full-access'?'never':'on-request'}
       if(root){
         params={...params,sandbox:'read-only',developerInstructions:instructions}
         if(method==='thread/start')Object.assign(params,{dynamicTools:tools,environments:[]})
       }
       const result=await this.rpc(method,params)
-      if(root&&root===local.root)local.bind(result.thread.id)
+      if(root!==local.root||this.closed)throw Error('会话初始化时连接或项目发生变化')
+      this.currentThread=result.thread.id
+      if(root)local.bind(this.currentThread,mode==='danger-full-access')
       return result
+    }
+    if(method==='turn/start'){
+      if(!this.currentThread||params.threadId!==this.currentThread)throw Error('请重新选择当前聊天')
+      if(!root){
+        const full=this.mode==='danger-full-access'
+        const sandboxPolicy=full?{type:'dangerFullAccess'}:this.mode==='workspace-write'
+          ?{type:'workspaceWrite',writableRoots:[],networkAccess:false,excludeTmpdirEnvVar:false,excludeSlashTmp:false}
+          :{type:'readOnly',networkAccess:false}
+        params={...params,sandboxPolicy,approvalPolicy:full?'never':'on-request'}
+      }
     }
     if(method==='turn/interrupt'){this.awaitTurn=null;local.cancel()}
     if(method==='turn/start'&&root){
