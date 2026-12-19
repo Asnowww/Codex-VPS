@@ -3,6 +3,7 @@ const {Client}=require('ssh2')
 const {createHash}=require('node:crypto')
 const fs=require('node:fs')
 const {StringDecoder}=require('node:string_decoder')
+const {WindowsProject,tools,instructions}=require('./windows')
 const quote=x=>"'"+x.replaceAll("'","'\\''")+"'"
 function command(c){
   const dir=c.cwd.trim()
@@ -21,10 +22,12 @@ function command(c){
 class Remote {
   constructor(emit,verify){
     this.emit=emit;this.verify=verify;this.seq=0;this.pending=new Map();this.requests=new Map()
+    this.local=new WindowsProject(emit)
   }
   close(reason='连接已关闭'){
     if(this.closed)return
     this.closed=true
+    this.local.reset()
     this.openFail?.(Error(reason))
     for(const {fail} of this.pending.values())fail(Error(reason))
     this.pending.clear();this.requests.clear()
@@ -70,7 +73,7 @@ class Remote {
       }))
       client.connect(opt)
     })
-    this.info=await this.call('initialize',{clientInfo:{name:'codex_portable',version:'0.1.0',title:'Codex Portable'},capabilities:{experimentalApi:false}})
+    this.info=await this.call('initialize',{clientInfo:{name:'codex_portable',version:'0.2.0',title:'Codex Portable'},capabilities:{experimentalApi:true}})
     this.write({method:'initialized'})
     if(!this.cwd)throw Error('无法核对远端项目目录')
     return {cwd:this.cwd,version:this.info.userAgent}
@@ -79,7 +82,31 @@ class Remote {
     if(this.closed||!this.stream?.writable)throw Error('未连接 VPS')
     this.stream.write(JSON.stringify(msg)+'\n')
   }
-  call(method,params={}){
+  async call(method,params={}){
+    const local=this.local,root=local.root
+    if(method==='thread/start'||method==='thread/resume'){
+      local.reset(root)
+      if(root){
+        params={...params,sandbox:'read-only',developerInstructions:instructions}
+        if(method==='thread/start')Object.assign(params,{dynamicTools:tools,environments:[]})
+      }
+      const result=await this.rpc(method,params)
+      if(root&&root===local.root)local.bind(result.thread.id)
+      return result
+    }
+    if(method==='turn/interrupt'){this.awaitTurn=null;local.cancel()}
+    if(method==='turn/start'&&root){
+      if(local.binding?.threadId!==params.threadId)throw Error('请在当前 Windows 项目中新建或恢复会话')
+      this.awaitTurn=params.threadId
+      try{
+        const result=await this.rpc(method,{...params,environments:[]})
+        if(this.awaitTurn===params.threadId&&result.turn.status==='inProgress')local.start(params.threadId,result.turn.id)
+        return result
+      }finally{this.awaitTurn=null}
+    }
+    return this.rpc(method,params)
+  }
+  rpc(method,params){
     return new Promise((resolve,reject)=>{
       const id=++this.seq
       const finish=f=>x=>{clearTimeout(timer);this.pending.delete(id);f(x)}
@@ -93,7 +120,14 @@ class Remote {
       const p=this.pending.get(o.id)
       if(p)o.error?p.fail(Error(o.error.message||JSON.stringify(o.error))):p.done(o.result)
     }else if(o.id!=null){
-      if(['item/commandExecution/requestApproval','item/fileChange/requestApproval','item/tool/requestUserInput'].includes(o.method)){
+      if(o.method==='item/tool/call'){
+        this.local.execute(o.params).then(result=>{
+          if(!this.closed)this.write({id:o.id,result})
+        }).catch(e=>this.close(e.message))
+      }else if(this.local.root&&['item/commandExecution/requestApproval','item/fileChange/requestApproval'].includes(o.method)){
+        this.write({id:o.id,result:{decision:'decline'}})
+        this.emit('notice','Windows 项目已拒绝远程主机执行请求')
+      }else if(['item/commandExecution/requestApproval','item/fileChange/requestApproval','item/tool/requestUserInput'].includes(o.method)){
         this.requests.set(o.id,o);this.emit('request',o)
       }else if(o.method==='item/permissions/requestApproval'){
         this.write({id:o.id,result:{permissions:{},scope:'turn'}})
@@ -103,6 +137,8 @@ class Remote {
         this.emit('notice','暂不支持远端请求 '+o.method)
       }
     }else{
+      if(o.method==='turn/started'&&this.awaitTurn===o.params.threadId)this.local.start(o.params.threadId,o.params.turn.id)
+      if(o.method==='turn/completed'&&this.local.binding?.turnId===o.params.turn.id){this.awaitTurn=null;this.local.cancel()}
       if(o.method==='serverRequest/resolved')this.requests.delete(o.params.requestId)
       if(o.method==='turn/completed')for(const [id,r] of this.requests)if(r.params.turnId===o.params.turn.id)this.requests.delete(id)
       this.emit('event',o)

@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Codex Portable</title><link rel="stylesheet" href="app.css"></head>
 <body>
+<link rel="stylesheet" href="models.css">
 <header><button data-act="sidebar" title="切换侧栏" data-i="PanelLeft"></button><button data-act="back" title="后退" data-i="ChevronLeft"></button><button data-act="forward" title="前进" data-i="ChevronRight"></button>
 <button data-menu="文件">文件</button><button data-menu="编辑">编辑</button><button data-menu="视图">视图</button><button data-menu="帮助">帮助</button><em></em>
 <button data-win="min" data-i="Minus"></button><button data-win="max" data-i="Square"></button><button data-win="close" data-i="X"></button></header>
@@ -20,13 +21,13 @@
 <div id="threads"></div>
 <button id="settings" title="连接与设置"><span id="avatar">V</span><span id="user">连接 VPS</span><em></em><i data-i="CircleDashed"></i></button>
 </aside>
-<main><div class="toolbar"><button data-menu="对话"><b id="title">新聊天</b><i data-i="ChevronDown"></i></button><em></em><button data-act="export" title="导出对话" data-i="Upload"></button><button data-act="outline" title="消息列表" data-i="List"></button><button data-act="detail" title="会话详情" data-i="PanelRight"></button></div>
+<main><div class="toolbar"><button data-menu="对话"><b id="title">新聊天</b><i data-i="ChevronDown"></i></button><em></em><button id="location" title="选择项目"><i data-i="FolderOpen"></i><span>VPS</span><i data-i="ChevronDown"></i></button><button data-act="export" title="导出对话" data-i="Upload"></button><button data-act="outline" title="消息列表" data-i="List"></button><button data-act="detail" title="会话详情" data-i="PanelRight"></button></div>
 <div class="room"><section><div id="scroll"><div id="messages"></div></div>
 <div id="empty"><h1>我们从哪里开始？</h1><button id="project"><i data-i="FolderOpen"></i><span>连接 VPS</span><i data-i="ChevronDown"></i></button></div>
 <div id="dock">
 <button id="down" title="滚到最新" hidden data-i="ChevronDown"></button>
 <div id="request" hidden></div>
-<div id="composer"><div id="attachments" hidden></div><div class="inputline"><button title="添加图片" id="add" data-i="Plus"></button><textarea id="prompt" placeholder="和 Codex 一起工作" rows="1"></textarea><button data-menu="模型" title="模型与权限" data-i="SlidersHorizontal"></button><button id="mic" title="语音输入" data-i="Mic"></button><button id="send" title="发送" data-i="ArrowUp"></button></div></div></div>
+<div id="composer"><div id="attachments" hidden></div><div class="inputline"><button title="添加图片" id="add" data-i="Plus"></button><textarea id="prompt" placeholder="和 Codex 一起工作" rows="1"></textarea><button id="modelButton" aria-label="选择模型和思考强度"></button><button data-menu="权限" title="权限" data-i="SlidersHorizontal"></button><button id="mic" title="语音输入" data-i="Mic"></button><button id="send" title="发送" data-i="ArrowUp"></button></div></div></div>
 </section><div id="detail" hidden></div></div></main>
 </div>
 <input type="file" hidden id="file" accept="image/png,image/jpeg,image/webp" multiple>
@@ -40,5 +41,10 @@
 <div class="hint" id="status">文件和命令在 VPS 上执行。请确认服务器已安装并登录 Codex。</div>
 <div class="row"><button type="button" id="disconnect" hidden>断开</button><em></em><button type="button" data-dismiss>取消</button><button id="connect" class="primary">连接</button></div></form></dialog>
 <dialog id="info"><div class="heading"><strong></strong><em></em><button data-dismiss data-i="X"></button></div><div id="infoContent"></div></dialog>
+<div id="modelPopup" hidden>
+ <div class="modelTop"><button id="speed" aria-label="快速模式"></button><div><strong id="strength"></strong><button id="modelTitle" aria-label="切换模型"></button></div><button id="restoreModel" aria-label="恢复默认设置" title="恢复默认设置"></button></div>
+ <div id="scale"><div id="ticks"></div><input id="intensity" type="range" aria-label="思考强度" min="0" max="4" step="1"></div>
+ <div id="modelChoice" hidden></div>
+</div>
 <div id="menu" hidden></div><div id="toast" hidden></div>
 <script src="renderer.js"></script></body></html>
