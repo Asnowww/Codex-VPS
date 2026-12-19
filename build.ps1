@@ -19,6 +19,6 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 if(Test-Path "$b/app.zip"){Remove-Item -LiteralPath "$b/app.zip"}
 [IO.Compression.ZipFile]::CreateFromDirectory("$b/app","$b/app.zip")
 New-Item -ItemType Directory -Force dist | Out-Null
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Windows.Forms.dll "/resource:$b\$file,runtime" "/resource:$b\app.zip,app" /out:dist\CodexPortable-0.2.5.exe Launcher.cs
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Windows.Forms.dll "/resource:$b\$file,runtime" "/resource:$b\app.zip,app" /out:dist\CodexPortable-0.2.6.exe Launcher.cs
 if($LASTEXITCODE){throw "Compile failed"}
-Get-FileHash dist\CodexPortable-0.2.5.exe | Format-List
+Get-FileHash dist\CodexPortable-0.2.6.exe | Format-List

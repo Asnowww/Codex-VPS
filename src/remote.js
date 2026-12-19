@@ -75,7 +75,7 @@ class Remote {
       }))
       client.connect(opt)
     })
-    this.info=await this.call('initialize',{clientInfo:{name:'codex_portable',version:'0.2.5',title:'Codex Portable'},capabilities:{experimentalApi:true}})
+    this.info=await this.call('initialize',{clientInfo:{name:'codex_portable',version:'0.2.6',title:'Codex Portable'},capabilities:{experimentalApi:true}})
     this.write({method:'initialized'})
     if(!this.cwd)throw Error('无法核对远端项目目录')
     return {cwd:this.cwd,version:this.info.userAgent}
@@ -84,10 +84,10 @@ class Remote {
     if(this.closed||!this.stream?.writable)throw Error('未连接 VPS')
     this.stream.write(JSON.stringify(msg)+'\n')
   }
-  select(root){
+  select(root,mode='danger-full-access'){
     cancelTransfer(this)
     this.local.reset(root);this.currentThread='';this.awaitTurn=null
-    this.setMode('danger-full-access')
+    this.setMode(mode)
   }
   async readSkill(file,signal){
     if(!/^(?:\/|[A-Za-z]:[\\/]).+[\\/]SKILL\.md$/.test(file))throw Error('仅支持已启用技能的 SKILL.md 绝对路径')
@@ -109,7 +109,7 @@ class Remote {
   async call(method,params={}){
     const local=this.local,root=local.root
     if(method==='thread/start'||method==='thread/resume'){
-      if(method==='thread/resume'||this.currentThread)this.select(root)
+      if(method==='thread/resume'||this.currentThread)this.select(root,this.mode)
       const mode=this.mode
       params={...params,sandbox:root?'read-only':mode,approvalPolicy:!root&&mode==='danger-full-access'?'never':'on-request'}
       if(root){

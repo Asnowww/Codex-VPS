@@ -79,7 +79,7 @@ api.listen(0,'127.0.0.1',()=>{
   const refused=new Remote(()=>{},()=>false)
   await assert.rejects(()=>refused.open(c)); console.log('fingerprint blocked')
   if(process.env.CP_UI_TEST){
-    const root=path.join(process.env.LOCALAPPDATA,'CodexPortable-Dev')
+    const root=process.env.CP_BUILD||path.join(process.env.LOCALAPPDATA,'CodexPortable-Dev')
     const {createPublicKey,createHash}=require('crypto')
     const keyBits=require('ssh2').utils.parseKey(key).getPublicSSH()
     const fp='SHA256:'+createHash('sha256').update(keyBits).digest('base64').replace(/=+$/,'')

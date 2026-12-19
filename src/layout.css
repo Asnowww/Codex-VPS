@@ -1,22 +1,35 @@
 /* Reference window at 150% scaling. Use CSS pixels for Chromium's independent scaling. */
 :root{--rail:239px;--top:35px;--width:736px;--gutter:25px}
-body{background:linear-gradient(120deg,#221b1a 0,#1e1c1e 53%,#1e1e1e)}
+body{background:transparent}
+#frame{height:100vh;border:1px solid #413e3f;border-radius:8px;overflow:hidden;background:linear-gradient(120deg,#221b1a 0,#1e1c1e 53%,#1e1e1e)}
 header{height:var(--top);padding-left:9px;gap:6px}
 header button:first-child{padding:4px 2px;width:20px;margin-right:1px}
 header button[data-win]{margin-left:-6px;height:var(--top)}
 header button[data-act=back],header button[data-act=forward]{padding:4px 6px}
-#layout{height:calc(100vh - var(--top))}
+#layout{height:calc(100% - var(--top))}
+.maximized #frame{border:none;border-radius:0}
+main{border-bottom-left-radius:12px}
+#reconnect{position:fixed;z-index:15;top:calc(var(--top) + 8px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:5px 8px 5px 14px;background:#303030;border:1px solid var(--border);border-radius:16px;font-size:13px;box-shadow:0 3px 15px #0004;-webkit-app-region:no-drag}
+#stopRetry{color:#70b7ff}
+#toast{top:calc(var(--top) + 50px);bottom:auto;pointer-events:none}
+header button{font-weight:500}
+.nav button,.label button,#threads button,#settings{font-weight:450}
+.nav button,.label button,#threads button span,#prompt{-webkit-text-stroke:.18px}
+#composer #prompt{font-weight:450}
 aside{width:var(--rail);padding-left:8px}
 .brand{padding:0 19px 0 0;gap:7px}
-.brand button:first-child{font-size:19px;letter-spacing:-.6px}
-.nav{padding-left:1px;padding-top:9px}
+.brand button:first-child{font-size:19px;letter-spacing:-.35px}
+.nav{padding-left:0;padding-top:9px}
 .nav button,.label button,#threads button,#settings{height:31px;gap:9px}
 .nav button{padding-left:7px}
 .label{margin-top:5px;margin-bottom:3px}
 .label button{gap:4px}
-#threads button{padding-left:7px}
-#threads button.chat{padding-left:31px}
-#threads button.group{font-weight:500;color:#aaa6a6;gap:8px}
+#threads{scrollbar-gutter:stable;padding-right:13px}
+#threads button{padding-left:7px;border-radius:10px}
+.brand button:first-child{padding-left:6px}
+#settings,.label button:first-child{padding-left:7px}
+#threads button.chat{padding-left:30px}
+#threads button.group{font-weight:450;color:#aaa6a6;gap:8px}
 #threads button.group.current{color:#e1dfdf}
 #threads button.group small{color:#999;font-weight:400;font-size:10.5px}
 #threads button.group:not(.current):not(:hover) small{opacity:.7}
@@ -28,6 +41,10 @@ aside{width:var(--rail);padding-left:8px}
 #scroll{padding:0 calc(var(--gutter) - 5px);overflow-x:hidden}
 #messages{font-size:14px;line-height:1.62;padding-top:22px}
 #messages .msg h1,#messages .msg h2,#messages .msg h3{font-size:15.5px;font-weight:650;line-height:1.52;margin:14px 0 6px}
+#messages .msg h2{font-size:17px;margin:20px 0 6px}
+#messages .msg table{display:table;width:100%;table-layout:fixed;font-size:13px;margin:8px 0 20px}
+#messages .msg th,#messages .msg td{padding:9px 8px 9px 0;border-bottom-color:#ffffff14;overflow-wrap:anywhere}
+#messages .msg th{border-bottom-color:#ffffff26}
 #messages .msg p{margin:7px 0}
 #messages .msg ul,#messages .msg ol{padding-left:28px;margin:5px 0 14px}
 #messages .msg li{padding-left:2px}
@@ -42,10 +59,10 @@ aside{width:var(--rail);padding-left:8px}
 #composer:not(.expanded) #permission{width:auto;padding:0 5px;font-size:12px;color:#bdbbbc}
 #composer #prompt{font-family:inherit;font-size:14px;margin:0;line-height:20px}
 #composer.expanded{display:block;padding:0}
-#composer.expanded #prompt{display:block;width:calc(100% - 1px);max-height:min(180px,29vh);min-height:46px;padding:13px 11px 5px;overflow-y:auto}
+#composer.expanded #prompt{display:block;width:calc(100% - 1px);max-height:min(180px,29vh);min-height:34px;padding:13px 11px 0;overflow-y:auto}
 #composer.expanded #prompt::-webkit-scrollbar{width:7px}
 #composer.expanded #prompt::-webkit-scrollbar-thumb{background:#ffffff2c}
-#composer.expanded .inputline{display:flex;padding:8px 7px 6px;gap:6px;align-items:center;height:56px}
+#composer.expanded .inputline{display:flex;padding:5px 7px;gap:6px;align-items:center;height:44px}
 #composer.expanded #modelButton:not(:hover){background:none}
 #composer #permission{width:auto;font-size:13px;line-height:18px;padding:0 3px;border-radius:7px;color:#c2c0c0;font-weight:500}
 #composer #permission.full{color:#ff681e;opacity:1}

@@ -2,9 +2,11 @@
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Codex Portable</title><link rel="stylesheet" href="app.css"></head>
 <body>
 <link rel="stylesheet" href="models.css"><link rel="stylesheet" href="katex.min.css"><link rel="stylesheet" href="layout.css">
+<div id="frame">
 <header><button data-act="sidebar" title="切换侧栏" data-i="PanelLeft"></button><button data-act="back" title="后退" data-i="ChevronLeft"></button><button data-act="forward" title="前进" data-i="ChevronRight"></button>
 <button data-menu="文件">文件</button><button data-menu="编辑">编辑</button><button data-menu="视图">视图</button><button data-menu="帮助">帮助</button><button id="quotaButton" aria-expanded="false" aria-controls="quotaPopup">额度</button><em></em>
 <button data-win="min" data-i="Minus"></button><button data-win="max" data-i="Square"></button><button data-win="close" data-i="X"></button></header>
+<div id="reconnect" hidden role="status"><span></span><button id="stopRetry">取消重连</button></div>
 <div id="layout">
 <aside>
 <div class="brand"><button data-menu="Codex">Codex <i data-i="ChevronDown"></i></button><em></em><button data-menu="排序" title="排序" data-i="ListFilter"></button><button data-act="search" title="搜索聊天" data-i="Search"></button></div>
@@ -30,13 +32,15 @@
 <div id="composer"><div id="attachments" hidden></div><div id="transfer" hidden><span role="status"></span><progress max="100"></progress><button id="cancelTransfer">取消</button></div><textarea id="prompt" placeholder="和 Codex 一起工作" rows="1"></textarea><div class="inputline"><button title="添加文件" id="add" data-i="Plus"></button><button id="permission" data-menu="权限" title="权限">完全访问</button><em></em><button id="modelButton" aria-label="选择模型和思考强度"></button><button id="mic" title="语音输入" data-i="Mic"></button><button id="send" title="发送" data-i="ArrowUp"></button></div></div></div>
 </section><div id="detail" hidden></div></div></main>
 </div>
+</div>
 <input type="file" hidden id="file" multiple>
 <dialog id="setup"><form id="connection"><div class="heading"><strong>连接到你的 VPS</strong><em></em><button type="button" data-dismiss data-i="X"></button></div>
 <div class="fields"><label>服务器地址<input name="host" placeholder="IP 或主机名" required></label><label>SSH 端口<input type="number" min="1" max="65535" name="port" value="22" required></label></div>
 <label>用户名<input name="username" placeholder="远程用户名" required></label>
 <label>SSH 私钥<div class="row"><input name="key" placeholder="留空则使用密码登录"><button type="button" id="pick">选择文件</button></div></label>
-<label id="passlabel"><span>SSH 密码或私钥口令</span><input type="password" autocomplete="off" name="secret" placeholder="仅用于本次连接，不保存"></label>
+<label id="passlabel"><span>SSH 密码或私钥口令</span><input type="password" autocomplete="off" name="secret" placeholder="仅在本次连接及自动重连期间保留在内存"></label>
 <label>项目目录<input name="cwd" placeholder="VPS 绝对路径，默认主目录"></label>
+<label class="check"><input name="reconnect" type="checkbox" checked>连接中断时自动重连</label>
 <details><summary>高级设置</summary><label>Codex 可执行文件<input name="binary" placeholder="默认从登录环境查找 codex"></label><label class="check"><input name="auto" type="checkbox">启动时自动连接（无口令私钥）</label></details>
 <div class="hint" id="status">文件和命令在 VPS 上执行。请确认服务器已安装并登录 Codex。</div>
 <div class="row"><button type="button" id="disconnect" hidden>断开</button><em></em><button type="button" data-dismiss>取消</button><button id="connect" class="primary">连接</button></div></form></dialog>

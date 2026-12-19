@@ -6,7 +6,7 @@ using System.Windows.Forms;
 using System.Reflection;
 using System.Threading;
 [assembly:AssemblyTitle("Codex Portable")]
-[assembly:AssemblyVersion("0.2.5.0")]
+[assembly:AssemblyVersion("0.2.6.0")]
 class Launcher {
  static void Unpack(string resource,string target){
   Directory.CreateDirectory(target);

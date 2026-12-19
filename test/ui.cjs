@@ -5,11 +5,13 @@ if(!home||!path.basename(home).startsWith('cp-test-')) throw Error('Fixture requ
 app.setPath('userData',home)
 app.disableHardwareAcceleration()
 const local=!!process.env.CP_WIN_TEST
+let activeRemote
 if(local){
  require('electron').dialog.showOpenDialog=async()=>({filePaths:[path.join(home,'work')]})
- const {Remote}=require(path.join(process.env.LOCALAPPDATA,'CodexPortable-Dev','app','remote.js'))
+ const {Remote}=require(path.join(process.env.CP_BUILD||path.join(process.env.LOCALAPPDATA,'CodexPortable-Dev'),'app','remote.js'))
  const original=Remote.prototype.call
  Remote.prototype.call=function(op,p){
+  activeRemote=this
   if(op==='model/list')return Promise.resolve({data:[
    {model:'offline-model',displayName:'GPT-6.3 Astra',isDefault:true,supportedReasoningEfforts:['low','medium','high','xhigh','max'].map(reasoningEffort=>({reasoningEffort})),defaultReasoningEffort:'medium'},
    {model:'other',displayName:'Test model',supportedReasoningEfforts:[{reasoningEffort:'medium'}]}
@@ -60,10 +62,10 @@ app.on('browser-window-created',(_,win)=>{
     const rect=await wc.executeJavaScript('(()=>{const r=document.getElementById("modelPopup").getBoundingClientRect();return {x:Math.floor(r.x)-8,y:Math.floor(r.y)-8,width:271,height:150}})()')
     wc.invalidate()
     const screenshot=await Promise.race([wc.capturePage(rect,{stayHidden:true}),new Promise(y=>setTimeout(y,2500))])
-    if(screenshot)require('fs').writeFileSync(path.join(process.env.LOCALAPPDATA,'CodexPortable-Dev','model.png'),screenshot.toPNG())
+    if(screenshot)require('fs').writeFileSync(path.join(process.env.CP_BUILD||path.join(process.env.LOCALAPPDATA,'CodexPortable-Dev'),'model.png'),screenshot.toPNG())
     console.log('captured',screenshot?.getSize(),rect)
    }
-   const output=await wc.executeJavaScript(`(async()=>{
+   await wc.executeJavaScript(`(async()=>{
      const id=x=>document.getElementById(x)
      const wait=async (what,test)=>{for(let i=0;i<200;i++){
         if(test())return
@@ -84,14 +86,31 @@ app.on('browser-window-created',(_,win)=>{
      await wait('clear',()=>!id('messages').innerText)
      document.querySelector('#threads .chat').click()
      await wait('resume',()=>id('messages').innerText.includes('本地测试成功'))
-     type('中断测试')
+     if(${local}){
+       id('prompt').value='断线前的草稿'
+       id('prompt').dispatchEvent(new Event('input'))
+     }
+   })()`)
+   if(local)activeRemote.client.destroy()
+   const end=await wc.executeJavaScript(`(async()=>{
+     const id=x=>document.getElementById(x)
+     const wait=async (what,test)=>{for(let i=0;i<300;i++){
+       if(test())return
+       await new Promise(y=>setTimeout(y,100))
+     }throw Error(what+' '+id('toast').textContent)}
+     if(${local}){
+       await wait('SSH close',()=>!id('reconnect').hidden)
+       await wait('SSH restore',()=>id('reconnect').hidden&&id('prompt').value==='断线前的草稿'&&id('messages').innerText.includes('本地测试成功')&&id('permission').textContent==='逐次批准')
+       console.log('PASS automatic SSH reconnect to existing Windows chat')
+     }
+     id('prompt').value='中断测试';id('prompt').dispatchEvent(new Event('input'));id('send').click()
      await wait('stop',()=>id('send').classList.contains('stop')&&!id('send').disabled)
      id('send').click()
      await wait('interrupted',()=>!id('thinking'))
      return 'UI: SSH, new thread, Chinese response, history, resume, interrupt passed'
    })()`)
-   console.log(output);app.quit()
+   console.log(end);app.quit()
   }catch(err){console.error(err);app.exit(1)}
  })
 })
-require(path.join(process.env.LOCALAPPDATA,'CodexPortable-Dev','app','main.js'))
+require(path.join(process.env.CP_BUILD||path.join(process.env.LOCALAPPDATA,'CodexPortable-Dev'),'app','main.js'))

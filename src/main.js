@@ -2,6 +2,7 @@
 const {app,BrowserWindow,ipcMain,dialog,Menu,session}=require('electron')
 const path=require('node:path'),fs=require('node:fs')
 const {Remote}=require('./remote')
+const {Connection}=require('./link')
 const {project}=require('./windows')
 const {transfer}=require('./transfer')
 const legacy=path.join(app.getPath('appData'),'Codex Portable','connection.json')
@@ -29,10 +30,9 @@ function save(){
   fs.writeFileSync(file+'.new',JSON.stringify(config));fs.renameSync(file+'.new',file)
 }
 function send(type,data){if(win&&!win.isDestroyed())win.webContents.send('update',type,data)}
-async function connect(c){
-  remote?.close()
+function createRemote(c,emit){
   const target=JSON.stringify([c.host,c.port])
-  const r=remote=new Remote((type,data)=>{if(remote===r)send(type,data)},async fp=>{
+  const r=remote=new Remote(emit,async fp=>{
     const known=config.pins?.[target]
     if(known && known!==fp)throw Error('主机指纹已改变，已阻止连接。请先向服务器管理员确认。')
     if(known)return true
@@ -40,14 +40,30 @@ async function connect(c){
     if(response!==1||r!==remote||r.closed)return false
     config.pins={...config.pins,[target]:fp};save();return true
   })
-  try{
-    const info=await r.open(c)
-    if(r!==remote)throw Error('连接已切换')
-    const {secret,...safe}=c
-    config.profile=safe;last=safe;save()
-    return {...info,localThreads:localThreads(),folders:folders()}
-  }catch(e){r.close(e.message);throw e}
+  return r
 }
+const link=new Connection(createRemote,(type,data)=>{
+ if(type==='restored')send(type,connectionInfo(data))
+ else send(type,data)
+})
+function permissionKey(root){return JSON.stringify([profileKey(),root.toLowerCase()])}
+function selectRoot(root){
+ const saved=config.permissions?.[permissionKey(root)]
+ const mode=['read-only','workspace-write','danger-full-access'].includes(saved)?saved:'danger-full-access'
+ remote.select(root,mode)
+ return {root,mode}
+}
+function connectionInfo(info){
+ const {mode}=selectRoot('')
+ return {...info,mode,profile:last,localThreads:localThreads(),folders:folders()}
+}
+async function connect(c){
+ const info=await link.connect(c)
+ const {secret,...safe}=c
+ config.profile=safe;last=safe
+ try{save();return connectionInfo(info)}catch(e){link.stop();throw e}
+}
+function disconnect(){link.stop();send('closed','已断开连接')}
 const methods=new Set(['thread/start','thread/list','thread/resume','turn/start','turn/interrupt','turn/steer','model/list','account/read','account/rateLimits/read','thread/name/set','thread/archive'])
 function profileKey(){return JSON.stringify([last.host,last.port,last.username,remote.cwd])}
 function localThreads(){
@@ -68,13 +84,18 @@ async function access(mode){
   if(mode==='danger-full-access'){
     const destination=root?'Windows · '+root:'VPS · '+r.cwd
     const detail=root?'允许当前聊天直接读写项目外的本机文件，以当前 Windows 账号运行 PowerShell、联网，并读取 VPS 已启用技能的说明。文件内容和命令结果会发送给 VPS 和模型。':'允许本次会话以 SSH 用户的权限在 VPS 执行命令并修改工作区外的文件。'
-    const res=await dialog.showMessageBox(win,{title:'完全访问',type:'warning',message:'为当前聊天开启完全访问？',detail:[last.username+'@'+last.host,destination,'',detail,'操作不再逐项询问，可能造成数据丢失。仅在信任服务器和项目时开启。新建、切换或恢复聊天后默认使用完全访问。'].join('\n'),buttons:['取消','开启完全访问'],defaultId:0,cancelId:0})
+    const res=await dialog.showMessageBox(win,{title:'完全访问',type:'warning',message:'为当前项目开启完全访问？',detail:[last.username+'@'+last.host,destination,'',detail,'操作不再逐项询问，可能造成数据丢失。仅在信任服务器和项目时开启。选择将保存在当前项目，下次打开仍然生效。'].join('\n'),buttons:['取消','开启完全访问'],defaultId:0,cancelId:0})
     if(res.response!==1)return r.mode
   }
   if(r!==remote||r.closed||root!==r.local.root||thread!==r.currentThread)throw Error('项目或连接已切换')
-  return r.setMode(mode)
+  const key=permissionKey(root),before=config.permissions,previous=r.mode
+  r.setMode(mode)
+  config.permissions={...before,[key]:mode}
+  try{save()}catch(e){config.permissions=before;r.setMode(previous);throw e}
+  return mode
 }
 async function action(op,a,b){
+  if(!link.ready&&!['profile','pick','connect','disconnect','win'].includes(op))throw Error('请先连接 VPS')
   if(op.startsWith('file/'))return transfer(remote,op,a,b)
   if(op==='profile')return config.profile
   if(op==='pick'){
@@ -82,7 +103,7 @@ async function action(op,a,b){
     return res.filePaths[0]
   }
   if(op==='connect')return connect(a)
-  if(op==='disconnect')return remote?.close()
+  if(op==='disconnect')return disconnect()
   if(op==='answer')return remote.answer(a,b)
   if(op==='local/approve')return remote.local.approve(a,b)
   if(op==='access')return access(a)
@@ -102,10 +123,9 @@ async function action(op,a,b){
     }
     if(r!==remote||r.closed)throw Error('连接已切换')
     if(root&&!folders().includes(root)){folders().push(root);save()}
-    r.select(root)
-    return root
+    return selectRoot(root)
   }
-  if(op==='project/unbind'){remote?.select(remote.local.root);return}
+  if(op==='project/unbind')return selectRoot(remote.local.root)
   if(op==='win'){
     if(a==='close')win.close()
     if(a==='min')win.minimize()
@@ -129,16 +149,18 @@ ipcMain.handle('action',async(e,...args)=>{
 })
 app.on('second-instance',()=>{if(win){win.restore();win.focus()}})
 app.on('window-all-closed',()=>app.quit())
-app.on('before-quit',()=>remote?.close())
+app.on('before-quit',()=>link.stop())
 app.whenReady().then(async()=>{
   Menu.setApplicationMenu(null)
   session.defaultSession.setPermissionRequestHandler((wc,p,cb)=>cb(false))
   session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','ws://*/*','wss://*/*']},(d,cb)=>cb({cancel:true}))
-  win=new BrowserWindow({title:'Codex Portable',width:1280,height:840,minWidth:820,minHeight:560,backgroundColor:'#fff',frame:false,show:!smoke,webPreferences:{preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,nodeIntegration:false,webviewTag:false}})
+  win=new BrowserWindow({title:'Codex Portable',width:1280,height:840,minWidth:820,minHeight:560,backgroundColor:'#00000000',transparent:true,roundedCorners:true,frame:false,show:!smoke,webPreferences:{preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,nodeIntegration:false,webviewTag:false}})
   const wc=win.webContents
+  win.on('maximize',()=>send('maximized',true))
+  win.on('unmaximize',()=>send('maximized',false))
   wc.setWindowOpenHandler(()=>({action:'deny'}))
   wc.on('will-navigate',e=>e.preventDefault())
-  wc.on('render-process-gone',()=>remote?.close())
+  wc.on('render-process-gone',()=>link.stop())
   if(smoke){
     statusFile=path.join(app.getPath('temp'),'codex-portable-smoke.json')
     wc.on('console-message',e=>{if(e.level==='error')fs.appendFileSync(statusFile+'.log',e.message+'\n')})
@@ -148,7 +170,7 @@ app.whenReady().then(async()=>{
     try{
       const result=await wc.executeJavaScript(`(async()=>{
         await new Promise(r=>setTimeout(r,450))
-        const s={version:'0.2.5',icons:document.querySelectorAll('svg').length,ready:window.readyUI,main:document.querySelector('h1')?.textContent,model:!!document.getElementById('intensity'),location:!!document.getElementById('location'),access:!!document.getElementById('permission'),defaultMode:document.getElementById('permission').textContent,quota:!!document.getElementById('quotaButton'),attachments:document.getElementById('file').accept===''&&!!document.getElementById('transfer')}
+        const s={version:'0.2.6',icons:document.querySelectorAll('svg').length,ready:window.readyUI,main:document.querySelector('h1')?.textContent,model:!!document.getElementById('intensity'),location:!!document.getElementById('location'),access:!!document.getElementById('permission'),defaultMode:document.getElementById('permission').textContent,reconnect:document.getElementById('connection').elements.reconnect.checked,corners:getComputedStyle(document.getElementById('frame')).borderRadius,quota:!!document.getElementById('quotaButton'),attachments:document.getElementById('file').accept===''&&!!document.getElementById('transfer')}
         document.getElementById('settings').click()
         s.dialog=document.querySelector('dialog').open
         return s

@@ -39,13 +39,15 @@ const active=()=>busy||waiting||loading
 function notice(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,5400)}
 function info(title,text){$('info').querySelector('strong').textContent=title;$('infoContent').textContent=text;$('info').showModal()}
 function setup(){
- $('status').classList.remove('error');$('disconnect').hidden=!connected
+ $('status').classList.remove('error');$('disconnect').hidden=!connected&&!reconnecting
  $('status').textContent=connected?host+'  ·  '+(localRoot||cwd)+'\n'+account:'请确认 VPS 已安装并登录 Codex。连接后可选择 Windows 文件夹，在本机执行操作。'
  $('setup').showModal()
 }
 function state(){
  $('send').replaceChildren(icon(busy?'Square':'ArrowUp'));$('send').classList.toggle('stop',busy)
- $('send').disabled=busy?!turn:waiting||loading||(!input.value.trim()&&!attachments.length)
+ $('send').disabled=busy?!turn:waiting||loading||reconnecting||(!input.value.trim()&&!attachments.length)
+ input.readOnly=loading||reconnecting||!!preparing||(!connected&&!!resumeAfterLoss)
+ $('add').disabled=input.readOnly
  $('send').title=busy?'停止':'发送'
  $('empty').hidden=!!thread||!!messages.childElementCount
  $('project').querySelector('span').textContent=connected?localRoot||cwd:'连接 VPS'
@@ -59,7 +61,7 @@ function state(){
  $('composer').classList.toggle('expanded',!!input.value||!!attachments.length||sandbox==='danger-full-access')
  $('user').textContent=connected?host:'连接 VPS'
  $('avatar').textContent=connected?host.slice(0,2).toUpperCase():'V'
- $('disconnect').hidden=!connected
+ $('disconnect').hidden=!connected&&!reconnecting
  $('title').textContent=threads.find(x=>x.id===thread)?.name||threads.find(x=>x.id===thread)?.preview||'新聊天'
  $('down').hidden=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<130
  document.querySelector('[data-act=back]').disabled=pos===0
@@ -76,14 +78,15 @@ const drafts=new Map()
 const draftKey=()=>JSON.stringify([scope,localRoot,thread])
 function saveDraft(){
  if(!scope)return
- if(input.value||attachments.length)drafts.set(draftKey(),{text:input.value,attachments})
+ if(input.value||attachments.length)drafts.set(draftKey(),{text:input.value,attachments:attachments.slice()})
  else drafts.delete(draftKey())
 }
 function restoreDraft(){
  const draft=drafts.get(draftKey())
- input.value=draft?.text||'';attachments=draft?.attachments||[];preview();resize()
+ input.value=draft?.text||'';attachments=draft?.attachments.slice()||[];preview();resize()
 }
 function remember(){
+ localStorage.setItem('current:'+scope,JSON.stringify({root:localRoot,id:thread}))
  lastOpened[localRoot]=thread
  localStorage.setItem('last:'+scope,JSON.stringify(lastOpened))
 }
@@ -94,7 +97,10 @@ function permissionName(){
 async function setAccess(mode){
  if(!connected)return setup()
  if(active())return notice('请先停止当前任务或等待结束')
- sandbox=await api('access',mode);state()
+ const token=epoch
+ loading=true;state()
+ try{const selected=await api('access',mode);if(token===epoch)sandbox=selected}
+ finally{if(token===epoch){loading=false;state()}}
 }
 function track(id){
  const entry={id,root:localRoot}
@@ -139,7 +145,7 @@ function list(){
  area.scrollTop=top;state()
 }
 let cursor=null,scope=''
-function toggle(id){pinned=pinned.includes(id)?pinned.filter(p=>p!==id):[id,...pinned];localStorage.setItem(scope,JSON.stringify(pinned));list()}
+function toggle(id){if(!connected)return setup();pinned=pinned.includes(id)?pinned.filter(p=>p!==id):[id,...pinned];localStorage.setItem(scope,JSON.stringify(pinned));list()}
 async function refresh(more=false){
  const token=epoch,serial=++refreshId
  const wanted=more?60:Math.max(60,threads.length)
@@ -162,53 +168,88 @@ function rename(t){
  $('infoContent').append(field,btn('保存',async()=>{if(!field.value.trim())return;await api('thread/name/set',{threadId:t.id,name:field.value.trim()});$('info').close();await refresh()}))
  field.focus();field.select()
 }
-async function archive(t){if(active())return notice('请等待当前任务结束');await api('thread/archive',{threadId:t.id});for(const root in lastOpened)if(lastOpened[root]===t.id)delete lastOpened[root];if(thread===t.id)await openThread('');localStorage.setItem('last:'+scope,JSON.stringify(lastOpened));await refresh()}
+async function archive(t){
+ if(active())return notice('请等待当前任务结束')
+ const token=epoch
+ await api('thread/archive',{threadId:t.id})
+ if(token!==epoch)return
+ for(const root in lastOpened)if(lastOpened[root]===t.id)delete lastOpened[root]
+ if(thread===t.id)await openThread('')
+ if(token!==epoch)return
+ localStorage.setItem('last:'+scope,JSON.stringify(lastOpened))
+ await refresh()
+}
 function resetNav(){historyStack=[{id:'',root:''}];sandbox='danger-full-access';pos=0;cursor=null;threads=[];picker.clear();account='';clear();list()}
+let reconnecting=false,resumeAfterLoss=null,restoring=null
+function disconnectUI(reason){
+ if(connected){
+  if(!restoring)saveDraft()
+  resumeAfterLoss={scope,root:localRoot,id:restoring?.id??thread,uncertain:waiting||busy}
+  restoring=null
+ }
+ preparing?.abort();preparing=null
+ $('transfer').hidden=true;$('add').disabled=false;input.readOnly=false
+ quota.clear();++epoch;connected=false;picker.clear()
+ menu.hidden=true;$('info').close();$('detail').hidden=true
+ busy=waiting=loading=false;tasks=[];renderRequest()
+ input.value='';attachments=[];preview();scope=''
+ $('reconnect').hidden=true;reconnecting=false;state()
+ if(!$('setup').open)notice(reason)
+}
+async function enter(result,automatic=false){
+ const cfg=result.profile
+ const token=++epoch
+ quota.clear();connected=true;reconnecting=false;$('reconnect').hidden=true
+ host=cfg.username+'@'+cfg.host;cwd=result.cwd;version=result.version
+ scope=JSON.stringify([host,cfg.port,cwd])
+ pinned=JSON.parse(localStorage.getItem(scope)||'[]')
+ localRoot='';localThreads=result.localThreads||{};folders=result.folders||[]
+ lastOpened=JSON.parse(localStorage.getItem('last:'+scope)||'{}')
+ const prior=resumeAfterLoss?.scope===scope?resumeAfterLoss:null
+ resumeAfterLoss=null
+ const previous=prior||JSON.parse(localStorage.getItem('current:'+scope)||'null')
+ resetNav();sandbox=result.mode;state()
+ $('query').value='';$('filter').hidden=true
+ $('setup').close();$('detail').hidden=true
+ run(()=>refresh())
+ run(()=>picker.load(scope,api))
+ run(async()=>{const a=await api('account/read',{refreshToken:false});if(token!==epoch)return
+   account=a.account?.type||'使用远端配置'
+   if(!a.account&&a.requiresOpenaiAuth)notice('远端尚未登录，请先在 VPS 运行 codex login')
+ })
+ // Unaddressed text entered before the first connection belongs to a new chat only.
+ if(!input.value&&!attachments.length){
+  if(previous&&(previous.id||previous.root)&&(!previous.root||folders.includes(previous.root))&&
+     (!previous.id||(localThreads[previous.id]||'')===previous.root)){
+    try{await openThread(previous.id,true,previous.root,true)}
+    catch(e){if(token===epoch)notice('已连接，无法恢复上次聊天 · '+e.message);return}
+  }else restoreDraft()
+ }else preview()
+ if(token!==epoch)return
+ notice((automatic?'已重新连接 ':'已连接 ')+host+(prior?.uncertain?' · 上次任务状态请核对，未自动重发':''))
+ input.focus()
+}
 async function connect(e){
  e?.preventDefault()
  if(active())return notice('请先结束当前任务')
  const cfg=Object.fromEntries(new FormData(form));cfg.port=Number(cfg.port);cfg.host=cfg.host.trim();cfg.username=cfg.username.trim();cfg.auto=!!cfg.auto&&!cfg.secret
+ cfg.reconnect=form.elements.reconnect.checked
+ if(connected)disconnectUI('正在切换连接')
+ $('reconnect').hidden=true;reconnecting=false
  $('status').textContent='正在连接 SSH 并启动 Codex…';$('status').classList.remove('error');$('connect').disabled=true
  try{
   const result=await api('connect',cfg);form.elements.secret.value=''
-  quota.clear();++epoch;connected=true;host=cfg.username+'@'+cfg.host;cwd=result.cwd;version=result.version;scope=JSON.stringify([host,cfg.port,cwd]);pinned=JSON.parse(localStorage.getItem(scope)||'[]')
-  localRoot='';localThreads=result.localThreads||{};folders=result.folders||[]
-  lastOpened=JSON.parse(localStorage.getItem('last:'+scope)||'{}')
-  resetNav();if(!attachments.length&&!input.value)restoreDraft();else preview();$('setup').close();$('detail').hidden=true
-  notice('已连接 '+host+'   ·   '+cwd);input.focus()
-  const token=epoch
-  run(()=>refresh())
-  run(()=>picker.load(scope,api))
-  run(async()=>{const a=await api('account/read',{refreshToken:false});if(token!==epoch)return
-    account=a.account?.type||'使用远端配置'
-    if(!a.account&&a.requiresOpenaiAuth)notice('远端尚未登录，请先在 VPS 运行 codex login')
-  })
+  await enter(result)
  }catch(e){$('status').textContent=e.message;$('status').classList.add('error');if(!$('setup').open)notice(e.message)}
  finally{$('connect').disabled=false}
 }
 form.onsubmit=connect
-$('disconnect').onclick=async()=>{await api('disconnect');$('setup').close()}
+$('disconnect').onclick=$('stopRetry').onclick=async()=>{await api('disconnect');$('setup').close()}
 $('settings').onclick=setup
 async function selectProject(type,saved){
  if(!connected)return setup()
  if(active())return notice('请先结束当前任务')
- loading=true;state()
- try{
-  const root=await api('project/select',type,saved)
-  if(root===null)return
-  saveDraft()
-  if(root&&!folders.includes(root))folders.push(root)
-  localRoot=root;sandbox='danger-full-access';clear();list()
-  $('detail').hidden=true
-  const previous=lastOpened[root]
-  if(previous&&(localThreads[previous]||'')===root){
-   try{await openThread(previous);return}
-   catch(e){notice('无法恢复上次聊天 · '+e.message);restoreDraft();return}
-  }
-  track('');restoreDraft()
-  notice(root?'已选 Windows 项目 · '+root:'已切换至 VPS · '+cwd)
-  input.focus()
- }finally{loading=false;state()}
+ await openThread(null,true,saved||'',false,type)
 }
 function projects(anchor){
  if(!connected)return setup()
@@ -286,11 +327,14 @@ function event({method:m,params:p}){
  if(m==='serverRequest/resolved'){tasks=tasks.filter(t=>t.id!==p.requestId);renderRequest()}
 }
 window.desktop.listen((type,data)=>{
- if(type==='closed'){
-  preparing?.abort();saveDraft();input.value='';attachments=[];preview()
-  quota.clear();++epoch;connected=false;localRoot='';sandbox='danger-full-access';picker.clear();busy=waiting=loading=false;tasks=[];renderRequest();state()
-  if(!$('setup').open)notice(data)
- }else if(type==='event')event(data)
+ if(type==='maximized')document.documentElement.classList.toggle('maximized',data)
+ else if(type==='closed')disconnectUI(data)
+ else if(type==='retry'){
+  reconnecting=true;$('reconnect').hidden=false;state()
+  $('reconnect').querySelector('span').textContent='SSH 连接中断 · 正在重连（'+data.attempt+'/10）'
+ }else if(type==='restored')run(()=>enter(data,true))
+ else if(type==='exhausted'){disconnectUI('重连停止 · '+data);setup();$('status').textContent=data}
+ else if(type==='event')event(data)
  else if(type==='request'){tasks.push(data);renderRequest()}
  else if(type==='localRequest'){tasks.push({...data,local:true});renderRequest()}
  else if(type==='localDone'||type==='localRunning'){
@@ -341,26 +385,52 @@ function renderRequest(){
  }
  panel.append(row)
 }
-async function openThread(id,record=true,root=id?localThreads[id]||'':localRoot){
+async function openThread(id,record=true,root=id?localThreads[id]||'':localRoot,initial=false,selectType=''){
  if(active())return notice('请先停止当前任务或等待结束')
- if(id&&!connected)return setup()
+ if(!connected)return setup()
+ const token=epoch
  loading=true;state()
  try{
-   saveDraft()
-   if(root!==localRoot){
-    const dest=await api('project/select',root?'saved':'vps',root)
-    localRoot=dest;clear();loading=true;list()
-   }
-   sandbox='danger-full-access'
-   if(!id){if(connected)await api('project/unbind');clear();if(record)track('');else remember();list();restoreDraft();input.focus();return true}
-   const {thread:t,model:m,reasoningEffort,serviceTier}=await api('thread/resume',{threadId:id,cwd,sandbox,approvalPolicy:'on-request'})
-   clear();thread=id;if(!threads.some(x=>x.id===id))threads.unshift(t);picker.restore(m,reasoningEffort,serviceTier)
+  // Resolve the destination before changing the draft key. A cancelled chooser is a no-op.
+  let dest
+  if(selectType||root!==localRoot){
+   dest=await api('project/select',selectType||(root?'saved':'vps'),root)
+   if(!dest||token!==epoch)return
+   root=dest.root
+   if(root&&!folders.includes(root))folders.push(root)
+  }
+  if(id===null){
+   id=lastOpened[root]||''
+   if((localThreads[id]||'')!==root)id=''
+  }
+  if(!id&&!dest){
+   dest=await api('project/unbind')
+   if(token!==epoch)return
+  }
+  if(!initial)saveDraft()
+  restoring={id}
+  input.value='';attachments=[];preview()
+  localRoot=root;if(dest)sandbox=dest.mode
+  clear();loading=true;state()
+  $('detail').hidden=true
+  if(id){
+   const result=await api('thread/resume',{threadId:id,cwd,sandbox,approvalPolicy:'on-request'})
+   if(token!==epoch)return
+   const {thread:t,model:m,reasoningEffort,serviceTier}=result
+   thread=id;if(!threads.some(x=>x.id===id))threads.unshift(t)
+   picker.restore(m,reasoningEffort,serviceTier)
    for(const tr of t.turns||[]){
     for(const item of tr.items||[])update(item,true)
     if(tr.status==='inProgress'){busy=true;turn=tr.id}
    }
-   if(record)track(id);else remember();list();restoreDraft();bottom();return true
- }finally{loading=false;state()}
+  }
+  if(record)track(id);else remember()
+  list();restoreDraft();bottom();input.focus()
+  return true
+ }catch(e){
+  if(token===epoch&&restoring&&!thread){restoreDraft();list()}
+  throw e
+ }finally{if(token===epoch){restoring=null;loading=false;state()}}
 }
 async function send(){
  if(!connected)return setup()
@@ -399,7 +469,7 @@ async function send(){
   if(token!==epoch)return
   if(waiting&&r.turn.status==='inProgress'){turn=r.turn.id;busy=true}
   drafts.delete(draftKey());if(input.value.trim()===text)input.value='';attachments=attachments.filter(f=>!batch.includes(f));preview();resize();bottom()
- }finally{waiting=false;state()}
+ }finally{if(token===epoch){waiting=false;state()}}
 }
 function resize(){state();input.style.height='auto';input.style.height=input.scrollHeight+'px'}
 window.addEventListener('resize',resize)
@@ -409,11 +479,12 @@ $('send').onclick=()=>run(send)
 $('add').onclick=()=>$('file').click()
 $('cancelTransfer').onclick=()=>preparing?.abort()
 function preview(){
- renderAttachments(attachments,localRoot,i=>{if(!waiting){attachments.splice(i,1);preview()}})
+ renderAttachments(attachments,localRoot,i=>{if(!waiting&&!loading){attachments.splice(i,1);preview()}})
  state()
 }
 function attach(files){
- if(waiting||loading)return notice('请等待当前发送或切换完成后再添加附件')
+ if(!connected&&resumeAfterLoss)return setup()
+ if(reconnecting||waiting||loading)return notice('请等待当前发送或切换完成后再添加附件')
  for(const f of files)attachments.push(f)
  preview();input.focus()
 }
@@ -463,7 +534,7 @@ const act={
  search:()=>{$('filter').hidden=!$('filter').hidden;$('query').value='';list();$('query').focus()},
  pins:()=>{showPins=!showPins;list()},
  export:download,detail:()=>details(false),outline:()=>details(true),
- review:()=>{input.value='请审查当前项目中尚未提交的改动，按严重程度列出问题、文件和行号。请勿修改文件。';resize();input.focus()},
+ review:()=>{if(input.readOnly)return;input.value='请审查当前项目中尚未提交的改动，按严重程度列出问题、文件和行号。请勿修改文件。';resize();input.focus()},
  dot:()=>info('dot','当前版本尚未接入 dot。'),
  library:()=>info('资料空间','远程客户端暂未接入资料空间。'),
  plugins:()=>info('插件','使用 VPS 上已配置的 Codex 工具。此版本暂不提供插件市场。')
@@ -475,7 +546,7 @@ function dropdown(k,anchor){
   Codex:[['连接与设置',setup],['新聊天',act.new],['刷新聊天',()=>connected?refresh():setup()]],
   编辑:['撤销','重做','剪切','复制','粘贴','全选'].map((x,i)=>[x,()=>{input.focus();if(i===4)return navigator.clipboard.readText().then(v=>document.execCommand('insertText',false,v));document.execCommand(['undo','redo','cut','copy','','selectAll'][i])}]),
   视图:[['切换侧边栏',act.sidebar],['消息列表',act.outline],['会话详情',act.detail],['滚动至最新',bottom]],
-  帮助:[['快捷键',()=>info('快捷键','Ctrl + N　新聊天\nCtrl + B　侧边栏\nCtrl + K　搜索聊天\nCtrl + ,　连接设置\nEnter　发送\nShift + Enter　换行')],['关于',()=>info('Codex Portable','0.2.5  ·  Windows x64\n独立开发的远程客户端。支持 VPS 和 Windows 项目。')]],
+  帮助:[['快捷键',()=>info('快捷键','Ctrl + N　新聊天\nCtrl + B　侧边栏\nCtrl + K　搜索聊天\nCtrl + ,　连接设置\nEnter　发送\nShift + Enter　换行')],['关于',()=>info('Codex Portable','0.2.6  ·  Windows x64\n独立开发的远程客户端。支持 VPS 和 Windows 项目。')]],
   更多:[['连接与设置',setup],['添加文件',()=>$('file').click()],['刷新聊天',()=>connected?refresh():setup()]],
   排序:[['最近更新',()=>{reverse=false;list()},!reverse],['较早更新',()=>{reverse=true;list()},reverse]],
   对话:t?[[pinned.includes(thread)?'取消置顶':'置顶',()=>toggle(thread)],['重命名',()=>rename(t)],['归档',()=>archive(t)],['会话详情',act.detail]]:[['新聊天',act.new],['连接 VPS',setup]],
@@ -501,7 +572,7 @@ window.onkeydown=e=>{
 list();state();window.readyUI=true
 run(async()=>{
  const profile=await api('profile')
- if(profile){for(const [k,v] of Object.entries(profile))if(form.elements[k]){if(k==='auto')form.elements[k].checked=v;else form.elements[k].value=v}
+ if(profile){for(const [k,v] of Object.entries(profile))if(form.elements[k]){if(k==='auto'||k==='reconnect')form.elements[k].checked=v;else form.elements[k].value=v}
  if(profile.auto&&profile.key)await connect()
  }
 })

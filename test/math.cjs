@@ -78,9 +78,9 @@ app.on('browser-window-created',(_,win)=>{
    await wait('byId("permission").textContent==="逐次批准"')
    assert.equal(remote.local.binding.full,false)
    await js("document.querySelector('[data-act=new]').click()")
-   await wait('byId("permission").textContent==="完全访问"')
-   assert.equal(remote.mode,'danger-full-access')
-   console.log('PASS full default, VPS policy, Windows binding, manual downgrade and new chat')
+   await wait('!byId("permission").disabled && byId("permission").textContent==="逐次批准"')
+   assert.equal(remote.mode,'read-only')
+   console.log('PASS full default, VPS policy, Windows binding, manual downgrade retained for new chat')
    app.exit(0)
   }catch(e){console.error(e);app.exit(1)}
  })
