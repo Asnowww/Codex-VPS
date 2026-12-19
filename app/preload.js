@@ -1,0 +1,5 @@
+const {contextBridge,ipcRenderer}=require('electron')
+contextBridge.exposeInMainWorld('desktop',{
+  invoke:async(...args)=>{const r=await ipcRenderer.invoke('action',...args);if(r.error)throw Error(r.error);return r.value},
+  listen:cb=>ipcRenderer.on('update',(ev,type,data)=>cb(type,data))
+})
