@@ -3,6 +3,7 @@ const {app,BrowserWindow,ipcMain,dialog,Menu,session}=require('electron')
 const path=require('node:path'),fs=require('node:fs')
 const {Remote}=require('./remote')
 const {project}=require('./windows')
+const {transfer}=require('./transfer')
 const legacy=path.join(app.getPath('appData'),'Codex Portable','connection.json')
 app.setName('Codex Portable')
 if(app.isPackaged)app.setPath('userData',path.join(app.getPath('appData'),'Codex Portable 0.2'))
@@ -47,7 +48,7 @@ async function connect(c){
     return {...info,localThreads:localThreads(),folders:folders()}
   }catch(e){r.close(e.message);throw e}
 }
-const methods=new Set(['thread/start','thread/list','thread/resume','turn/start','turn/interrupt','turn/steer','model/list','account/read','thread/name/set','thread/archive'])
+const methods=new Set(['thread/start','thread/list','thread/resume','turn/start','turn/interrupt','turn/steer','model/list','account/read','account/rateLimits/read','thread/name/set','thread/archive'])
 function profileKey(){return JSON.stringify([last.host,last.port,last.username,remote.cwd])}
 function localThreads(){
   const key=profileKey()
@@ -61,18 +62,20 @@ function folders(){
 async function access(mode){
   const r=remote
   if(!r||r.closed)throw Error('请先连接 VPS')
-  const root=r.local.root
+  const root=r.local.root,thread=r.currentThread
   if(!['read-only','workspace-write','danger-full-access'].includes(mode))throw Error('未知权限')
+  if(mode===r.mode)return mode
   if(mode==='danger-full-access'){
     const destination=root?'Windows · '+root:'VPS · '+r.cwd
-    const detail=root?'允许本次会话直接读写本机项目、以当前 Windows 账号运行 PowerShell，命令可以访问项目外的文件。结果会发送给 VPS 和模型。':'允许本次会话以 SSH 用户的权限在 VPS 执行命令并修改工作区外的文件。'
-    const res=await dialog.showMessageBox(win,{title:'完全访问',type:'warning',message:'为当前聊天开启完全访问？',detail:[last.username+'@'+last.host,destination,'',detail,'操作不再逐项询问，可能造成数据丢失。仅在信任服务器和项目时开启。切换聊天、项目或断开连接后恢复默认权限。'].join('\n'),buttons:['取消','开启完全访问'],defaultId:0,cancelId:0})
+    const detail=root?'允许当前聊天直接读写项目外的本机文件，以当前 Windows 账号运行 PowerShell、联网，并读取 VPS 已启用技能的说明。文件内容和命令结果会发送给 VPS 和模型。':'允许本次会话以 SSH 用户的权限在 VPS 执行命令并修改工作区外的文件。'
+    const res=await dialog.showMessageBox(win,{title:'完全访问',type:'warning',message:'为当前聊天开启完全访问？',detail:[last.username+'@'+last.host,destination,'',detail,'操作不再逐项询问，可能造成数据丢失。仅在信任服务器和项目时开启。新建、切换或恢复聊天后默认使用完全访问。'].join('\n'),buttons:['取消','开启完全访问'],defaultId:0,cancelId:0})
     if(res.response!==1)return r.mode
   }
-  if(r!==remote||r.closed||root!==r.local.root)throw Error('项目或连接已切换')
+  if(r!==remote||r.closed||root!==r.local.root||thread!==r.currentThread)throw Error('项目或连接已切换')
   return r.setMode(mode)
 }
 async function action(op,a,b){
+  if(op.startsWith('file/'))return transfer(remote,op,a,b)
   if(op==='profile')return config.profile
   if(op==='pick'){
     const res=await dialog.showOpenDialog(win,{title:'选择 SSH 私钥文件',properties:['openFile']})
@@ -145,7 +148,7 @@ app.whenReady().then(async()=>{
     try{
       const result=await wc.executeJavaScript(`(async()=>{
         await new Promise(r=>setTimeout(r,450))
-        const s={version:'0.2.1',icons:document.querySelectorAll('svg').length,ready:window.readyUI,main:document.querySelector('h1')?.textContent,model:!!document.getElementById('intensity'),location:!!document.getElementById('location'),access:!!document.getElementById('permission')}
+        const s={version:'0.2.5',icons:document.querySelectorAll('svg').length,ready:window.readyUI,main:document.querySelector('h1')?.textContent,model:!!document.getElementById('intensity'),location:!!document.getElementById('location'),access:!!document.getElementById('permission'),defaultMode:document.getElementById('permission').textContent,quota:!!document.getElementById('quotaButton'),attachments:document.getElementById('file').accept===''&&!!document.getElementById('transfer')}
         document.getElementById('settings').click()
         s.dialog=document.querySelector('dialog').open
         return s

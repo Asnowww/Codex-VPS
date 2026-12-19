@@ -1,9 +1,9 @@
 $ErrorActionPreference="Stop"
 Set-Location $PSScriptRoot
-$b=Join-Path $env:LOCALAPPDATA "CodexPortable-Dev"
+$b=if($env:CP_BUILD){$env:CP_BUILD}else{Join-Path $env:LOCALAPPDATA "CodexPortable-Dev"}
 New-Item -ItemType Directory -Force $b | Out-Null
 $env:NODE_PATH=Join-Path $b "node_modules"
-if(!(Test-Path "$b/node_modules/esbuild")){
+if(!(Test-Path "$b/node_modules/esbuild") -or !(Test-Path "$b/node_modules/katex/dist/katex.min.css")){
   Copy-Item package*.json $b
   npm.cmd ci --prefix "$b" --ignore-scripts --no-audit --no-fund
   if($LASTEXITCODE){throw "npm ci failed"}
@@ -19,6 +19,6 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 if(Test-Path "$b/app.zip"){Remove-Item -LiteralPath "$b/app.zip"}
 [IO.Compression.ZipFile]::CreateFromDirectory("$b/app","$b/app.zip")
 New-Item -ItemType Directory -Force dist | Out-Null
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Windows.Forms.dll "/resource:$b\$file,runtime" "/resource:$b\app.zip,app" /out:dist\CodexPortable-0.2.1.exe Launcher.cs
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Windows.Forms.dll "/resource:$b\$file,runtime" "/resource:$b\app.zip,app" /out:dist\CodexPortable-0.2.5.exe Launcher.cs
 if($LASTEXITCODE){throw "Compile failed"}
-Get-FileHash dist\CodexPortable-0.2.1.exe | Format-List
+Get-FileHash dist\CodexPortable-0.2.5.exe | Format-List

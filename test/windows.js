@@ -25,6 +25,16 @@ async function main(){
   assert.throws(()=>files(root,'win_write',{path:p,text:'bad',expected:'new'}),p)
  }
  assert.equal(fs.readFileSync(other,'utf8'),'outside')
+ const outside=path.join(tmp,'项目外.txt')
+ const fullWrite=(text,expected)=>files(root,'win_write',{path:outside,text,expected},true)
+ const first=fullWrite('跨目录写入','new')
+ assert.equal(files(root,'win_read',{path:'../项目外.txt'},true).text,'跨目录写入')
+ fullWrite('已更新',first.sha256)
+ assert.throws(()=>fullWrite('过期',first.sha256))
+ assert.throws(()=>files(root,'win_read',{path:outside}))
+ assert.throws(()=>files(root,'win_read',{path:'NUL.txt'},true))
+ assert.equal(files(root,'win_list',{path:tmp},true).access,'full')
+ assert.equal(files(root,'win_list',{path:'.'}).access,'project')
  let task
  const w=new WindowsProject((kind,x)=>{if(kind==='localRequest')task=x})
  const call={threadId:'t',turnId:'turn',tool:'win_write',arguments:{path:'no.txt',expected:'new',text:'unauthorized'}}
@@ -37,6 +47,16 @@ async function main(){
  const expired=w.execute(call);w.reset()
  assert.equal((await expired).success,false)
  assert(!fs.existsSync(path.join(root,'no.txt')))
+ w.reset(root);w.bind('t',true);w.start('t','turn')
+ task=null
+ const fullRead={...call,tool:'win_read',arguments:{path:outside}}
+ assert.equal((await w.execute(fullRead)).success,true)
+ assert.equal(task,null)
+ w.reset(root);w.bind('t');w.start('t','turn')
+ const limited=w.execute(fullRead)
+ w.approve(task.id,true)
+ assert.equal((await limited).success,false)
+ console.log('passed: full access, absolute/parent paths, write conflicts and downgrade')
  console.log('passed: UTF8, stale writes, traversal, device paths, links, unbound, rejected and revoked operations')
  const abort=new AbortController()
  const ok=await powershell(root,"(Get-Location).Path; '你好'",abort.signal)

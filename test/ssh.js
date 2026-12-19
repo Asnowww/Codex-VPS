@@ -16,7 +16,12 @@ const srv=new Server({hostKeys:[key]},client=>{
 let base,turn=0
 const local=process.env.CP_WIN_TEST
 const workspace=path.join(tmp,'work')
-if(local)fs.mkdirSync(workspace)
+const demo=path.join(tmp,'skills','demo','SKILL.md')
+if(local){
+ fs.mkdirSync(workspace)
+ fs.mkdirSync(path.dirname(demo),{recursive:true})
+ fs.writeFileSync(demo,'---\nname: demo\ndescription: Offline test\n---\nSkill bridge OK')
+}
 const api=require('http').createServer((req,res)=>{
  let body='';req.on('data',x=>body+=x)
  req.on('end',()=>{
@@ -86,7 +91,15 @@ api.listen(0,'127.0.0.1',()=>{
     clearTimeout(limit);return
   }
   r=make(); console.log(await r.open(c))
-  if(local)r.local.reset(workspace)
+  if(local){
+   r.select(workspace)
+   assert.equal(r.mode,'danger-full-access')
+   const signal=new AbortController().signal
+   assert((await r.readSkill(demo,signal)).text.includes('Skill bridge OK'))
+   await assert.rejects(r.readSkill(path.join(tmp,'private','SKILL.md'),signal),/未列出/)
+   r.setMode('read-only')
+   console.log('enabled skill read and unlisted path rejection passed')
+  }
   const params={cwd:tmp,approvalPolicy:'on-request',sandbox:'read-only'}
   const {thread}=await r.call('thread/start',params);console.log('thread',thread.id)
   const ask={threadId:thread.id,input:[{type:'text',text:'离线连通性测试',text_elements:[]}]}
@@ -101,6 +114,8 @@ api.listen(0,'127.0.0.1',()=>{
   const list=await r.call('thread/list',{cwd:tmp,limit:50,modelProviders:[]})
   assert(list.data.some(x=>x.id===thread.id))
   const resumed=await r.call('thread/resume',{threadId:thread.id,...params})
+  assert.equal(r.mode,'danger-full-access')
+  if(local)assert.equal(r.local.binding.full,true)
   assert(JSON.stringify(resumed.thread.turns).includes('本地测试成功'));console.log('resume passed')
   completed=new Promise(y=>finish=y)
   const result=await r.call('turn/start',ask)

@@ -1,5 +1,6 @@
 'use strict'
 const {Client}=require('ssh2')
+const {cancelTransfer}=require('./transfer')
 const {createHash}=require('node:crypto')
 const fs=require('node:fs')
 const {StringDecoder}=require('node:string_decoder')
@@ -22,8 +23,8 @@ function command(c){
 class Remote {
   constructor(emit,verify){
     this.emit=emit;this.verify=verify;this.seq=0;this.pending=new Map();this.requests=new Map()
-    this.local=new WindowsProject(emit)
-    this.mode='read-only';this.currentThread=''
+    this.local=new WindowsProject(emit,(file,signal)=>this.readSkill(file,signal))
+    this.mode='danger-full-access';this.currentThread=''
   }
   close(reason='连接已关闭'){
     if(this.closed)return
@@ -74,7 +75,7 @@ class Remote {
       }))
       client.connect(opt)
     })
-    this.info=await this.call('initialize',{clientInfo:{name:'codex_portable',version:'0.2.1',title:'Codex Portable'},capabilities:{experimentalApi:true}})
+    this.info=await this.call('initialize',{clientInfo:{name:'codex_portable',version:'0.2.5',title:'Codex Portable'},capabilities:{experimentalApi:true}})
     this.write({method:'initialized'})
     if(!this.cwd)throw Error('无法核对远端项目目录')
     return {cwd:this.cwd,version:this.info.userAgent}
@@ -84,10 +85,23 @@ class Remote {
     this.stream.write(JSON.stringify(msg)+'\n')
   }
   select(root){
+    cancelTransfer(this)
     this.local.reset(root);this.currentThread='';this.awaitTurn=null
-    this.setMode('read-only')
+    this.setMode('danger-full-access')
+  }
+  async readSkill(file,signal){
+    if(!/^(?:\/|[A-Za-z]:[\\/]).+[\\/]SKILL\.md$/.test(file))throw Error('仅支持已启用技能的 SKILL.md 绝对路径')
+    const {data}=await this.rpc('skills/list',{cwds:[this.cwd]})
+    if(!data.some(group=>group.skills.some(s=>s.enabled===true&&s.path===file)))throw Error('VPS 未列出该技能，请检查安装与启用状态')
+    if(signal.aborted||this.mode!=='danger-full-access')throw Error('读取已取消')
+    const {dataBase64}=await this.rpc('fs/readFile',{path:file})
+    if(typeof dataBase64!=='string'||dataBase64.length>699052)throw Error('技能说明格式错误或超过 512 KiB')
+    const bytes=Buffer.from(dataBase64,'base64')
+    if(bytes.length>512*1024||bytes.includes(0))throw Error('技能说明不是有效文本或超过 512 KiB')
+    return {source:'VPS',path:file,text:new TextDecoder('utf-8',{fatal:true}).decode(bytes)}
   }
   setMode(mode){
+    if(this.local.binding?.turnId||this.awaitTurn)throw Error('请等待当前任务结束后再切换权限')
     this.mode=mode
     if(this.local.binding)this.local.binding.full=mode==='danger-full-access'
     return mode
@@ -105,7 +119,7 @@ class Remote {
       const result=await this.rpc(method,params)
       if(root!==local.root||this.closed)throw Error('会话初始化时连接或项目发生变化')
       this.currentThread=result.thread.id
-      if(root)local.bind(this.currentThread,mode==='danger-full-access')
+      if(root)local.bind(this.currentThread,this.mode==='danger-full-access')
       return result
     }
     if(method==='turn/start'){
